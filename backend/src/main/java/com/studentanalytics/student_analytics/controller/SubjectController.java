@@ -20,9 +20,9 @@ public class SubjectController {
         this.subjectService = subjectService;
     }
 
-    // ADMIN and TEACHER can view all subjects
+    // ADMIN, TEACHER and STUDENT can view all subjects
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER', 'STUDENT')")
     public List<Subject> getAllSubjects() {
         return subjectService.getAllSubjects();
     }
@@ -34,9 +34,9 @@ public class SubjectController {
         return subjectService.addSubject(subject);
     }
 
-    // ADMIN and TEACHER can view subject details
+    // ADMIN, TEACHER and STUDENT can view subject details
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER', 'STUDENT')")
     public Subject getSubjectById(@PathVariable Long id) {
         return subjectService.getSubjectById(id);
     }

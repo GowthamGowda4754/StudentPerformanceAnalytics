@@ -29,6 +29,10 @@ public class User {
 
     private LocalDateTime createdAt;
 
+    @OneToOne
+    @JoinColumn(name = "student_id", unique = true)
+    private Student student;
+
     public User() {
     }
 
@@ -84,5 +88,12 @@ public class User {
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
-}
 
+    public Student getStudent() {
+        return student;
+    }
+
+    public void setStudent(Student student) {
+        this.student = student;
+    }
+}

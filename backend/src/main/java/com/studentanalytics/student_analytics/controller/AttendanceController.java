@@ -2,9 +2,12 @@
 package com.studentanalytics.student_analytics.controller;
 
 import com.studentanalytics.student_analytics.entity.Attendance;
+import com.studentanalytics.student_analytics.entity.Student;
 import com.studentanalytics.student_analytics.service.AttendanceService;
+import com.studentanalytics.student_analytics.service.StudentService;
 
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,9 +18,13 @@ import java.util.List;
 public class AttendanceController {
 
     private final AttendanceService attendanceService;
+    private final StudentService studentService;
 
-    public AttendanceController(AttendanceService attendanceService) {
+    public AttendanceController(
+            AttendanceService attendanceService,
+            StudentService studentService) {
         this.attendanceService = attendanceService;
+        this.studentService = studentService;
     }
 
     // ADMIN and TEACHER can view all attendance
@@ -34,7 +41,7 @@ public class AttendanceController {
         return attendanceService.addAttendance(attendance);
     }
 
-    // ADMIN and TEACHER can view student attendance
+    // ADMIN and TEACHER can view attendance of a particular student
     @GetMapping("/student/{studentId}")
     @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public List<Attendance> getAttendanceByStudent(
@@ -42,7 +49,7 @@ public class AttendanceController {
         return attendanceService.getAttendanceByStudent(studentId);
     }
 
-    // ADMIN and TEACHER can view subject attendance
+    // ADMIN and TEACHER can view attendance by subject
     @GetMapping("/subject/{subjectId}")
     @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
     public List<Attendance> getAttendanceBySubject(
@@ -50,11 +57,23 @@ public class AttendanceController {
         return attendanceService.getAttendanceBySubject(subjectId);
     }
 
+    // STUDENT can view only their own attendance
+    @GetMapping("/me")
+    @PreAuthorize("hasRole('STUDENT')")
+    public List<Attendance> getMyAttendance(Authentication authentication) {
+
+        Student student = studentService.getStudentByEmail(
+                authentication.getName()
+        );
+
+        return attendanceService.getAttendanceByStudent(student.getId());
+    }
+
     // Only ADMIN can delete attendance
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public String deleteAttendance(@PathVariable Long id) {
         attendanceService.deleteAttendance(id);
-        return "Attendance record deleted successfully";
+        return "Attendance deleted successfully";
     }
 }

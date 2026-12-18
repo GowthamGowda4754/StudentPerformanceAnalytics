@@ -52,6 +52,7 @@ const emptyStudentForm = {
   branch: "CSE",
   semester: 2,
   email: "",
+  password: "",
 };
 
 const emptyMarkForm = {
@@ -72,6 +73,8 @@ function App() {
   const [loginLoading, setLoginLoading] = useState(false);
 
   const isAdmin = session?.role === "ADMIN";
+  const isStudent = session?.role === "STUDENT";
+  const [studentProfile, setStudentProfile] = useState(null);
 
   const [students, setStudents] = useState([]);
   const [marks, setMarks] = useState([]);
@@ -96,22 +99,32 @@ function App() {
 
   async function fetchStudents() {
     try {
-      const response = await apiFetch("/students");
+      const response = await apiFetch(
+        isStudent ? "/students/me" : "/students"
+      );
       if (!response.ok) throw new Error("Unable to load students");
 
       const data = await response.json();
-      setStudents(data);
+
+      if (isStudent) {
+        setStudentProfile(data);
+        setStudents(data ? [data] : []);
+      } else {
+        setStudents(data);
+      }
+
       setError("");
-    } catch {
-      setError(
-        "Could not connect to the backend. Check that Spring Boot is running.",
-      );
+    } catch (err) {
+      console.error("Student loading error:", err);
+      setError("Could not load student information. Please refresh.");
     }
   }
 
   async function fetchMarks() {
     try {
-      const response = await apiFetch("/marks");
+      const response = await apiFetch(
+        isStudent ? "/marks/me" : "/marks"
+      );
       if (!response.ok) throw new Error("Unable to load marks");
 
       const data = await response.json();
@@ -124,7 +137,9 @@ function App() {
 
   async function fetchAttendance() {
     try {
-      const response = await apiFetch("/attendance");
+      const response = await apiFetch(
+        isStudent ? "/attendance/me" : "/attendance"
+      );
       if (!response.ok) throw new Error("Unable to load attendance");
 
       const data = await response.json();
@@ -183,6 +198,7 @@ function App() {
     setStudents([]);
     setMarks([]);
     setAttendance([]);
+    setStudentProfile(null);
     setError("");
     setMarkError("");
     setShowStudentModal(false);
@@ -205,6 +221,7 @@ function App() {
       branch: student.branch || "CSE",
       semester: student.semester || 1,
       email: student.email || "",
+      password: "",
     });
 
     setShowStudentModal(true);
@@ -223,8 +240,12 @@ function App() {
         method: editingStudent ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...studentForm,
+          name: studentForm.name,
+          usn: studentForm.usn,
+          branch: studentForm.branch,
           semester: Number(studentForm.semester),
+          email: studentForm.email,
+          ...(!editingStudent ? { password: studentForm.password } : {}),
         }),
       });
 
@@ -451,7 +472,12 @@ function App() {
         <div className="sidebar-label">MAIN MENU</div>
 
         <nav className="sidebar-nav">
-          {navigation.map((item) => {
+          {navigation
+            .filter((item) =>
+              !isStudent ||
+              ["Dashboard", "Marks", "Attendance", "Reports"].includes(item.name)
+            )
+            .map((item) => {
             const Icon = item.icon;
 
             return (
@@ -532,18 +558,28 @@ function App() {
           {error && <div className="error-banner">{error}</div>}
 
           {activePage === "Dashboard" && (
-            <Dashboard
-              students={students}
-              marks={marks}
-              attendance={attendance}
-              averagePercentage={averagePercentage}
-              onAddStudent={isAdmin ? openAddStudent : null}
-              onNavigate={setActivePage}
-              loading={loading}
-            />
+            isStudent ? (
+              <StudentDashboard
+                profile={studentProfile}
+                marks={marks}
+                attendance={attendance}
+                loading={loading}
+              />
+            ) : (
+              <Dashboard
+                students={students}
+                marks={marks}
+                attendance={attendance}
+                averagePercentage={averagePercentage}
+                role={session?.role}
+                onAddStudent={isAdmin ? openAddStudent : null}
+                onNavigate={setActivePage}
+                loading={loading}
+              />
+            )
           )}
 
-          {activePage === "Students" && (
+          {!isStudent && activePage === "Students" && (
             <StudentsPage
               students={filteredStudents}
               search={studentSearch}
@@ -561,7 +597,7 @@ function App() {
               students={students}
               search={markSearch}
               setSearch={setMarkSearch}
-              onAdd={openAddMark}
+              onAdd={isStudent ? null : openAddMark}
               onDelete={isAdmin ? deleteMark : null}
               averagePercentage={averagePercentage}
               loading={loading}
@@ -570,9 +606,15 @@ function App() {
 
           {activePage === "Subjects" && <Subjects role={session?.role} />}
 
-          {activePage === "Attendance" && <Attendance role={session?.role} />}
+          {activePage === "Attendance" && (
+            isStudent ? (
+              <StudentAttendancePage attendance={attendance} loading={loading} />
+            ) : (
+              <Attendance role={session?.role} />
+            )
+          )}
 
-          {activePage === "Analytics" && (
+          {!isStudent && activePage === "Analytics" && (
             <AnalyticsPage
               students={students}
               marks={marks}
@@ -663,12 +705,35 @@ function App() {
             <label>Email</label>
             <input
               type="email"
+              required
               value={studentForm.email}
               onChange={(e) =>
                 setStudentForm({ ...studentForm, email: e.target.value })
               }
               placeholder="Enter email address"
             />
+
+            {!editingStudent && (
+              <>
+                <label>Student Login Password</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={studentForm.password}
+                  onChange={(e) =>
+                    setStudentForm({
+                      ...studentForm,
+                      password: e.target.value,
+                    })
+                  }
+                  placeholder="Create student login password"
+                />
+                <small>
+                  Minimum 6 characters. The student will use this password to log in.
+                </small>
+              </>
+            )}
 
             <div className="modal-actions">
               <button
@@ -824,15 +889,152 @@ function App() {
   );
 }
 
+
+function StudentDashboard({ profile, marks, attendance, loading }) {
+  const average = marks.length
+    ? marks.reduce((sum, item) => {
+        const obtained = Number(item.marksObtained || 0);
+        const maximum = Number(item.maxMarks || 0);
+        return sum + (maximum > 0 ? (obtained / maximum) * 100 : 0);
+      }, 0) / marks.length
+    : 0;
+
+  return (
+    <div className="dashboard-page">
+      <div className="page-heading">
+        <div>
+          <h1>My Student Dashboard</h1>
+          <p>Welcome, {profile?.name || "Student"}! Here is your academic overview.</p>
+        </div>
+      </div>
+
+      {loading && <p>Loading your academic information...</p>}
+
+      <div className="stats-grid">
+        <div className="stat-card">
+          <span>My Subjects / Marks Records</span>
+          <h2>{marks.length}</h2>
+        </div>
+        <div className="stat-card">
+          <span>Average Percentage</span>
+          <h2>{average.toFixed(2)}%</h2>
+        </div>
+        <div className="stat-card">
+          <span>Attendance Records</span>
+          <h2>{attendance.length}</h2>
+        </div>
+      </div>
+
+      <div className="content-card">
+        <h2>My Profile</h2>
+        {profile ? (
+          <div className="student-profile-details">
+            <p><strong>Name:</strong> {profile.name || "—"}</p>
+            <p><strong>USN:</strong> {profile.usn || "—"}</p>
+            <p><strong>Branch:</strong> {profile.branch || "—"}</p>
+            <p><strong>Semester:</strong> {profile.semester ?? "—"}</p>
+            <p><strong>Email:</strong> {profile.email || "—"}</p>
+          </div>
+        ) : (
+          <p>Your profile information could not be loaded.</p>
+        )}
+      </div>
+
+      <div className="content-card">
+        <h2>Recent Marks</h2>
+        {marks.length ? (
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Subject</th>
+                  <th>Exam</th>
+                  <th>Marks</th>
+                  <th>Percentage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {marks.map((item, index) => {
+                  const obtained = Number(item.marksObtained || 0);
+                  const maximum = Number(item.maxMarks || 0);
+                  const percentage = maximum > 0
+                    ? (obtained / maximum) * 100
+                    : 0;
+
+                  return (
+                    <tr key={item.id || index}>
+                      <td>{item.subject || "—"}</td>
+                      <td>{item.examType || "—"}</td>
+                      <td>{obtained} / {maximum}</td>
+                      <td>{percentage.toFixed(2)}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p>No marks have been added yet.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function StudentAttendancePage({ attendance, loading }) {
+  return (
+    <div className="dashboard-page">
+      <div className="page-heading">
+        <div>
+          <h1>My Attendance</h1>
+          <p>View your attendance records.</p>
+        </div>
+      </div>
+
+      {loading && <p>Loading attendance...</p>}
+
+      <div className="content-card">
+        {attendance.length ? (
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Subject</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attendance.map((item, index) => (
+                  <tr key={item.id || index}>
+                    <td>{item.date || item.attendanceDate || "—"}</td>
+                    <td>{item.subject || "—"}</td>
+                    <td>{item.status || (item.present ? "Present" : "—")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p>No attendance records are available yet.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Dashboard({
   students,
   marks,
   attendance,
   averagePercentage,
+  role,
   onAddStudent,
   onNavigate,
   loading,
 }) {
+  const isAdmin = role === "ADMIN";
+
   const presentCount = attendance.filter(
     (record) => record.status?.toLowerCase() === "present",
   ).length;
@@ -846,13 +1048,19 @@ function Dashboard({
       <div className="page-heading">
         <div>
           <span className="eyebrow">OVERVIEW</span>
-          <h1>Dashboard</h1>
-          <p>Monitor student records and academic performance.</p>
+          <h1>{isAdmin ? "Admin Dashboard" : "Teacher Dashboard"}</h1>
+          <p>
+            {isAdmin
+              ? "Manage students, academic records and overall performance."
+              : "Monitor student performance, examination marks and attendance."}
+          </p>
         </div>
 
-        <button className="primary-button" onClick={onAddStudent}>
-          <Plus size={17} /> Add Student
-        </button>
+        {isAdmin && (
+          <button className="primary-button" onClick={onAddStudent}>
+            <Plus size={17} /> Add Student
+          </button>
+        )}
       </div>
 
       <div className="stats-grid">
@@ -939,11 +1147,13 @@ function Dashboard({
             </div>
           </div>
 
-          <button onClick={onAddStudent} className="quick-action">
-            <Users size={19} />
-            <span>Add new student</span>
-            <Plus size={17} />
-          </button>
+          {isAdmin && (
+            <button onClick={onAddStudent} className="quick-action">
+              <Users size={19} />
+              <span>Add new student</span>
+              <Plus size={17} />
+            </button>
+          )}
 
           <button onClick={() => onNavigate("Marks")} className="quick-action">
             <Award size={19} />
